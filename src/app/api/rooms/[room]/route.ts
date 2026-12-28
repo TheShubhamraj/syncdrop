@@ -1,0 +1,5 @@
+import {identity,join,getRoom,save,reserve,complete,remove,failure,ApiError} from "@/lib/server";
+import {validRoom} from "@/lib/shared";
+type Context={params:Promise<{room:string}>};
+export async function GET(req:Request,{params}:Context){try{const {room}=await params;if(!validRoom(room))throw new ApiError("Invalid room");return Response.json(await getRoom(room,await identity(req),true))}catch(e){return failure(e)}}
+export async function POST(req:Request,{params}:Context){try{const {room}=await params;if(!validRoom(room))throw new ApiError("Invalid room");const user=await identity(req);const body=await req.json();switch(body.action){case "join":return Response.json(await join(room,user));case "save":return Response.json(await save(room,user,body.content,body.language,body.revision));case "reserve":return Response.json(await reserve(room,user,body.name,body.type,body.size));case "complete":return Response.json(await complete(room,user,String(body.id)));case "delete":return Response.json(await remove(room,user,String(body.id)));default:throw new ApiError("Unknown action")}}catch(e){return failure(e)}}

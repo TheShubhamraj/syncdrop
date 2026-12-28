@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+const base=process.env.TEST_BASE_URL||"http://127.0.0.1:3210";
+const A=randomUUID(),B=randomUUID(),C=randomUUID(),room="test-"+randomUUID(),other="test-"+randomUUID();
+const path="/api/rooms/"+room;
+async function request(url,user,method="GET",data,expected=200){
+ const res=await fetch(base+url,{method,headers:{Authorization:"Bearer "+user,...(data&&!(data instanceof FormData)?{"Content-Type":"application/json"}:{})},body:data instanceof FormData?data:data?JSON.stringify(data):undefined});
+ assert.equal(res.status,expected,await res.clone().text());return res.headers.get("content-type")?.includes("application/json")?res.json():res.arrayBuffer();
+}
+await request(path,A,"GET",undefined,404);
+let r=await request(path,A,"POST",{action:"join"});assert.equal(r.revision,0);
+await request(path,B,"POST",{action:"join"});
+r=await request(path,A,"POST",{action:"save",content:"hello world",language:"javascript",revision:0});assert.equal(r.revision,1);
+r=await request(path,B);assert.equal(r.content,"hello world");assert.equal(r.online,2);
+await request(path,B,"POST",{action:"save",content:"stale",language:"plaintext",revision:0},409);
+await request(path,C,"GET",undefined,403);
+r=await request("/api/rooms/"+other,C,"POST",{action:"join"});assert.equal(r.content,"");
+await request(path,A,"POST",{action:"reserve",name:"big.pdf",type:"application/pdf",size:5242881},400);
+await request(path,A,"POST",{action:"reserve",name:"x.exe",type:"application/octet-stream",size:2},400);
+const bytes=new TextEncoder().encode("%PDF-1.4\nExample test");
+const {file}=await request(path,A,"POST",{action:"reserve",name:"notes.pdf",type:"application/pdf",size:bytes.length});
+const form=new FormData();form.append("file",new Blob([bytes],{type:"application/pdf"}),"notes.pdf");
+await request(path+"/files/"+file.id,A,"PUT",form);
+r=await request(path,A,"POST",{action:"complete",id:file.id});assert.equal(r.files.length,1);
+r=await request(path,B);assert.equal(r.files[0].file_name,"notes.pdf");
+assert.deepEqual(new Uint8Array(await request(path+"/files/"+file.id,B)),bytes);
+await request(path+"/files/"+file.id,C,"GET",undefined,403);
+await request(path,B,"POST",{action:"delete",id:file.id},403);
+await request(path,A,"POST",{action:"delete",id:file.id});r=await request(path,B);assert.equal(r.files.length,0);
+await request(path+"/files/"+file.id,B,"GET",undefined,404);
+console.log("PASS: join, persistence, two-user sync data, conflict, room isolation, size/type validation, upload, file bytes, authorization, deletion.");
